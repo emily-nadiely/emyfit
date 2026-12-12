@@ -114,6 +114,50 @@ function applyFocusEmphasis(tpl,p){const focuses=normalizedFocusAreas(p.focusAre
 
 function blankState(){const now=new Date().toISOString();return {profile:null,plan:null,sessions:[],metrics:[],pain:[],recoveryCheckins:[],active:null,settings:{theme:'dark'},meta:{createdAt:now,updatedAt:now,version:'5.15.0'}}}
 let state=blankState();
+function localWorkoutRecoveryCandidate(key){
+ let raw=null;try{raw=localStorage.getItem(key)}catch{}
+ if(!raw)return null;
+ let value;try{value=JSON.parse(raw)}catch{return null}
+ if(key==='emyfit'&&Array.isArray(value?.logs)&&value.logs.length){
+  const p=value.p||{};
+  const sessions=value.logs.map((log,index)=>({id:String(log.id||('legacy-'+(log.date||'undated')+'-'+index)),date:String(log.date||today()),name:String(log.name||(log.k?'Treino '+log.k:'Treino')),dayId:String(log.dayId||log.k||''),duration:Math.max(1,+log.min||+log.duration||1),cardio:+log.cardio||0,cardioType:log.cardioType||'other',painBefore:0,painAfter:+log.pain||+log.painAfter||0,rpe:+log.rpe||0,notes:String(log.notes||''),exercises:(Array.isArray(log.x)?log.x:Array.isArray(log.exercises)?log.exercises:[]).filter(x=>x&&x.id).map(x=>({id:String(x.id),sets:Array.isArray(x.sets)?x.sets:[]}))}));
+  const profile={name:String(p.name||''),weight:+p.weight||null,height:+p.height||null,days:+p.days||4,goal:String(p.goal||''),focusAreas:['balanced'],duration:60,experience:'beginner',preference:'machines',limitations:p.limits?[String(p.limits)]:[],onboardingComplete:true};
+  const metrics=(Array.isArray(value.weights)?value.weights:[]).filter(x=>x&&x.date).map(x=>({date:String(x.date),weight:+x.v||+x.weight||0})).filter(x=>x.weight>0);
+  return {key,state:{profile,plan:null,sessions,metrics,pain:Array.isArray(value.pain)?value.pain:[],recoveryCheckins:[],active:null,settings:{theme:'dark'},meta:{createdAt:sessions[0]?.date||new Date().toISOString(),updatedAt:new Date().toISOString(),version:'legacy'}}};
+ }
+ if(!key.startsWith('emyfit_pro_state_')||!value||!Array.isArray(value.sessions)||!value.sessions.length)return null;
+ return {key,state:value};
+}
+async function recoverLocalWorkouts(local,remote){
+ const targetKey=localKey(),targetName=String(remote?.profile?.name||local?.profile?.name||'').trim().toLocaleLowerCase('pt-BR');
+ const candidates=[];
+ if(local&&Array.isArray(local.sessions)&&local.sessions.length)candidates.push({key:targetKey,state:local});
+ try{for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(!key||key===targetKey)continue;const candidate=localWorkoutRecoveryCandidate(key);if(!candidate)continue;const name=String(candidate.state?.profile?.name||'').trim().toLocaleLowerCase('pt-BR');if(targetName&&name&&name!==targetName)continue;if(targetName&&!name)continue;candidates.push(candidate)}}catch{}
+ const currentCount=Math.max(local?.sessions?.length||0,remote?.sessions?.length||0);
+ candidates.sort((a,b)=>(b.state.sessions?.length||0)-(a.state.sessions?.length||0));
+ const candidate=candidates.find(x=>(x.state.sessions?.length||0)>currentCount);
+ if(!candidate)return false;
+ const count=candidate.state.sessions.length,profileName=candidate.state.profile?.name||'seu perfil antigo';
+ if(!window.confirm('Encontrei uma cópia local de '+count+' treinos no perfil '+profileName+'. Quer recuperar esses dados para esta conta? Vou guardar uma cópia do estado atual antes de sincronizar.'))return false;
+ const backupKey='emyfit_recovery_backup_'+(currentUser?.id||'local')+'_'+Date.now();
+ try{localStorage.setItem(backupKey,JSON.stringify({savedAt:new Date().toISOString(),targetLocal:local||null,remote:remote||null,sourceKey:candidate.key,sourceState:candidate.state}))}catch(error){console.warn('Não foi possível criar a cópia de segurança da recuperação',error);return false}
+ const chosen=candidate.state,byId=new Map();
+ for(const item of [...(chosen.sessions||[]),...(remote?.sessions||[])]){if(!item)continue;const id=String(item.id||[item.date,item.dayId,item.name].join('|'));byId.set(id,item)}
+ const metricMap=new Map();
+ for(const item of [...(chosen.metrics||[]),...(remote?.metrics||[])]){if(!item)continue;metricMap.set(String(item.date||JSON.stringify(item)),item)}
+ state={...blankState(),...(remote||{}),...chosen};
+ state.profile={...(remote?.profile||{}),...(chosen.profile||{}),onboardingComplete:true};
+ state.plan=chosen.plan||remote?.plan||null;
+ state.sessions=[...byId.values()].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+ state.metrics=[...metricMap.values()].sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+ state.pain=[...(chosen.pain||[]),...(remote?.pain||[])];
+ state.recoveryCheckins=[...(chosen.recoveryCheckins||[]),...(remote?.recoveryCheckins||[])];
+ state.active=chosen.active||remote?.active||null;
+ state.meta={...(remote?.meta||{}),...(chosen.meta||{}),updatedAt:new Date().toISOString(),version:'5.15.0'};
+ normalizeState();saveLocal(false);
+ const synced=await syncUp();if(!synced)scheduleCloudSave();
+ return true;
+}
 function localKey(){return 'emyfit_pro_state_'+(currentUser?.id||'demo')}
 function loadLocal(){try{state={...blankState(),...JSON.parse(localStorage.getItem(localKey())||'{}')}}catch{state=blankState()}normalizeState()}
 function touchState(){state.meta={...(state.meta||{}),createdAt:state.meta?.createdAt||new Date().toISOString(),updatedAt:new Date().toISOString(),version:'5.15.0'}}
@@ -122,7 +166,7 @@ let saveTimer=null,cloudWriteChain=Promise.resolve();function scheduleCloudSave(
 function syncUp(){if(!cloud||!currentUser)return Promise.resolve(false);const snapshot=JSON.parse(JSON.stringify(state));cloudWriteChain=cloudWriteChain.catch(()=>false).then(async()=>{const {error}=await cloud.from('user_app_state').upsert({user_id:currentUser.id,data:snapshot,updated_at:new Date().toISOString()});if(error){console.warn(error);return false}return true});return cloudWriteChain}
 function stateTime(x){const t=Date.parse(x?.meta?.updatedAt||x?.meta?.createdAt||'');return Number.isFinite(t)?t:0}
 function activeProgress(x){if(!x?.active)return -1;let n=0;(x.active.exercises||[]).forEach(e=>(e.sets||[]).forEach(a=>{if(a.done)n+=10;if(a.kg!==''&&a.kg!=null)n+=1;if(a.reps!==''&&a.reps!=null)n+=1;if(a.rir!==''&&a.rir!=null)n+=1}));return n}
-async function syncDown(){if(!cloud||!currentUser)return false;let local=null;try{local=JSON.parse(localStorage.getItem(localKey())||'null')}catch{}const {data,error}=await cloud.from('user_app_state').select('data,updated_at').eq('user_id',currentUser.id).maybeSingle();if(error){console.warn(error);return false}const remote=data?.data||null;if(remote){const lp=activeProgress(local),rp=activeProgress(remote),lt=stateTime(local),rt=stateTime(remote)||(Date.parse(data.updated_at||'')||0);const localWins=local&&((local.active&&remote.active)?(lp>rp||(lp===rp&&lt>rt)):lt>rt);if(localWins){state={...blankState(),...local};normalizeState();localStorage.setItem(localKey(),JSON.stringify(state));await syncUp();return true}state={...blankState(),...remote};normalizeState();localStorage.setItem(localKey(),JSON.stringify(state));return true}if(local){state={...blankState(),...local};normalizeState();await syncUp();return true}return false}
+async function syncDown(){if(!cloud||!currentUser)return false;let local=null;try{local=JSON.parse(localStorage.getItem(localKey())||'null')}catch{}const {data,error}=await cloud.from('user_app_state').select('data,updated_at').eq('user_id',currentUser.id).maybeSingle();if(error){console.warn(error);return false}const remote=data?.data||null;if(await recoverLocalWorkouts(local,remote))return true;if(remote){const lp=activeProgress(local),rp=activeProgress(remote),lt=stateTime(local),rt=stateTime(remote)||(Date.parse(data.updated_at||'')||0);const localWins=local&&((local.active&&remote.active)?(lp>rp||(lp===rp&&lt>rt)):lt>rt);if(localWins){state={...blankState(),...local};normalizeState();localStorage.setItem(localKey(),JSON.stringify(state));await syncUp();return true}state={...blankState(),...remote};normalizeState();localStorage.setItem(localKey(),JSON.stringify(state));return true}if(local){state={...blankState(),...local};normalizeState();await syncUp();return true}return false}
 
 
 function normalizeState(){
