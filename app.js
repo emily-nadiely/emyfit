@@ -1538,12 +1538,15 @@ replaceExerciseManual=function(index,id){openExerciseReplacementChoice(index,id)
 applyReplacement=function(index,id){openExerciseReplacementChoice(index,id)};
 
 
-/* Preserva as duas respostas da finalização ao alternar qualquer decisão. */
+
+/* Preserva e valida as decisões da finalização a partir dos botões visíveis. */
 function readFinishDecisionFromUI(handler){
-  const yes=document.querySelector('button[onclick="'+handler+'(true)"].selected');
-  if(yes)return true;
-  const no=document.querySelector('button[onclick="'+handler+'(false)"].selected');
-  if(no)return false;
+  const buttons=Array.from(document.querySelectorAll('button'));
+  const selected=buttons.find(button=>(button.getAttribute('onclick')||'').includes(handler+'(')&&button.classList.contains('selected'));
+  if(!selected)return null;
+  const label=(selected.textContent||'').trim().toLocaleLowerCase('pt-BR');
+  if(label==='sim')return true;
+  if(label==='não'||label==='nao')return false;
   return null;
 }
 setCardioDecision=function(value){
@@ -1564,6 +1567,17 @@ setDiscomfortDecision=function(value){
   f.hadDiscomfort=value;
   if(value===false){f.discomfortRegion='';f.discomfortIntensity=0;f.discomfortNote='';}
   saveLocal();renderApp();
+};
+const persistActiveFromDOMBeforeDecisionFix=persistActiveFromDOM;
+persistActiveFromDOM=function(scheduleCloud=true){
+  persistActiveFromDOMBeforeDecisionFix(false);
+  if(!state.active)return;
+  const f=state.active.finishDraft=state.active.finishDraft||{};
+  const cardio=readFinishDecisionFromUI('setCardioDecision');
+  const discomfort=readFinishDecisionFromUI('setDiscomfortDecision');
+  if(cardio!==null)f.didCardio=cardio;
+  if(discomfort!==null)f.hadDiscomfort=discomfort;
+  saveLocal(scheduleCloud);
 };
 
 /* ===== fim Progressa v6.3 ===== */
