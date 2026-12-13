@@ -1529,8 +1529,10 @@ function openExerciseReplacementChoice(index,id){
   const canFix=!!day&&day.exercises.some(item=>item.id===oldId);
   closeModal();
   modal(`<span class="eyebrow">TROCAR EXERCÍCIO</span><h2>Como quer usar essa troca?</h2><p class="muted">A substituição escolhida: <b>${exercise.name||'novo exercício'}</b>.</p>
-  <button class="btn primary block" onclick="confirmExerciseReplacement(${index},${JSON.stringify(id)},'once')">Somente desta vez</button>
-  ${canFix?'<button class="btn secondary block" onclick="confirmExerciseReplacement('+index+','+JSON.stringify(id)+',\'fixed\')">Deixar fixo no plano</button><p class="muted">Fixo: este exercício substituirá o anterior neste dia do plano daqui em diante.</p>':'<p class="muted">Este exercício não está vinculado a um dia do plano; a troca valerá apenas para este treino.</p>'}`);
+  <button id="replaceExerciseOnce" class="btn primary block">Somente desta vez</button>
+  ${canFix?'<button id="replaceExerciseFixed" class="btn secondary block">Deixar fixo no plano</button><p class="muted">Fixo: este exercício substituirá o anterior neste dia do plano daqui em diante.</p>':'<p class="muted">Este exercício não está vinculado a um dia do plano; a troca valerá apenas para este treino.</p>'}`);
+  document.getElementById('replaceExerciseOnce')?.addEventListener('click',()=>confirmExerciseReplacement(index,id,'once'));
+  document.getElementById('replaceExerciseFixed')?.addEventListener('click',()=>confirmExerciseReplacement(index,id,'fixed'));
 }
 replaceExerciseManual=function(index,id){openExerciseReplacementChoice(index,id)};
 applyReplacement=function(index,id){openExerciseReplacementChoice(index,id)};
