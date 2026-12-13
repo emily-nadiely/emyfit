@@ -1537,6 +1537,35 @@ function openExerciseReplacementChoice(index,id){
 replaceExerciseManual=function(index,id){openExerciseReplacementChoice(index,id)};
 applyReplacement=function(index,id){openExerciseReplacementChoice(index,id)};
 
+
+/* Preserva as duas respostas da finalização ao alternar qualquer decisão. */
+function readFinishDecisionFromUI(handler){
+  const yes=document.querySelector('button[onclick="'+handler+'(true)"].selected');
+  if(yes)return true;
+  const no=document.querySelector('button[onclick="'+handler+'(false)"].selected');
+  if(no)return false;
+  return null;
+}
+setCardioDecision=function(value){
+  if(!state.active)return;
+  const f=state.active.finishDraft=state.active.finishDraft||{};
+  const discomfort=readFinishDecisionFromUI('setDiscomfortDecision');
+  if(discomfort!==null)f.hadDiscomfort=discomfort;
+  f.didCardio=value;
+  if(value===false){f.cardio=0;f.cardioType='';f.speed='';f.incline='';f.level='';f.distance='';f.pace='';f.floors='';}
+  else if(value===true){f.cardio='';f.cardioType=f.cardioType||state.active.cardioType||'bike_h';}
+  saveLocal();renderApp();
+};
+setDiscomfortDecision=function(value){
+  if(!state.active)return;
+  const f=state.active.finishDraft=state.active.finishDraft||{};
+  const cardio=readFinishDecisionFromUI('setCardioDecision');
+  if(cardio!==null)f.didCardio=cardio;
+  f.hadDiscomfort=value;
+  if(value===false){f.discomfortRegion='';f.discomfortIntensity=0;f.discomfortNote='';}
+  saveLocal();renderApp();
+};
+
 /* ===== fim Progressa v6.3 ===== */
 
 boot().catch(error=>{console.error('Falha ao iniciar Progressa',error);try{renderRoot()}catch{const app=document.getElementById('app');if(app)app.innerHTML='<div class="auth-page"><div class="auth-card"><h2>Não foi possível iniciar o Progressa</h2><p class="muted">Recarregue a página. Seus dados locais não foram apagados.</p></div></div>'}});
