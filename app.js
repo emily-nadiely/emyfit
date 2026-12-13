@@ -1503,6 +1503,38 @@ generateProgressPdf=function(){
  const html=`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Relatório Progressa</title><style>@page{size:A4;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#1c211d;font-size:10px;line-height:1.4;margin:0}h1{font-size:24px;margin-bottom:4px}h2{font-size:15px;border-left:4px solid #ff1630;padding-left:7px;margin:18px 0 8px}.head{border-bottom:3px solid #ff1630;padding-bottom:10px;margin-bottom:12px}.head strong{color:#e20e28}.muted{color:#666}.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:10px 0}.metric{border:1px solid #ddd;border-radius:8px;padding:8px}.metric b{display:block;font-size:17px;color:#d90f25}.note{padding:8px;background:#fff4f5;border-radius:8px;margin:8px 0}table{width:100%;border-collapse:collapse;font-size:8.5px;margin-bottom:8px}th,td{border:1px solid #ddd;padding:5px;text-align:left;vertical-align:top}th{background:#fff0f2}.print{padding:9px 14px;background:#e20e28;color:white;border:0;border-radius:7px;font-weight:700;margin-bottom:10px}@media print{.print{display:none}h2{break-after:avoid}table{break-inside:auto}tr{break-inside:avoid}}</style></head><body><button class="print" onclick="window.print()">Salvar como PDF / Imprimir</button><div class="head"><h1>Progressa <strong>Relatório de progresso</strong></h1><div><b>${reportEscape(profile.name||'Atleta')}</b></div><div class="muted">Período analisado: ${rangeLabel} · ${reportEscape(data.label)} · gerado em ${new Date().toLocaleString('pt-BR')}</div></div><div class="grid"><div class="metric"><b>${sessions.length}</b>treinos</div><div class="metric"><b>${avg}</b>min por treino</div><div class="metric"><b>${cardio}</b>min de cardio</div><div class="metric"><b>${frequency}%</b>frequência estimada</div><div class="metric"><b>${records.length}</b>recordes no período</div><div class="metric"><b>${readiness}%</b>prontidão atual</div><div class="metric"><b>${previous?previousSessions.length:'—'}</b>treinos no período anterior</div><div class="metric"><b>${comparison}</b>comparação</div></div><h2>Evolução corporal</h2>${bodyRows.length?`<table><thead><tr><th>Medida</th><th>Primeiro valor</th><th>Último valor</th><th>Variação</th><th>Registros</th></tr></thead><tbody>${bodyRows.map(x=>`<tr><td>${reportEscape(x.label)}</td><td>${metricFmt(x.first,x.k)}</td><td>${metricFmt(x.last,x.k)}</td><td>${x.delta==null?'—':signedMetricDelta(x.delta,x.k)}</td><td>${x.count}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Nenhuma medida corporal registrada neste período.</p>'}<h2>Evolução das cargas</h2>${exerciseRows.length?`<table><thead><tr><th>Exercício</th><th>Sessões</th><th>Primeira carga máx.</th><th>Última carga máx.</th><th>Recorde</th></tr></thead><tbody>${exerciseRows.slice(0,40).map(x=>`<tr><td>${reportEscape(EX[x.id]?.name||x.id)}</td><td>${x.count}</td><td>${x.firstKg||'—'} kg</td><td>${x.lastKg||'—'} kg</td><td>${x.bestKg||'—'} kg</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Sem cargas registradas neste período.</p>'}<h2>Exercícios mais realizados</h2>${top.length?`<table><thead><tr><th>Exercício</th><th>Sessões</th></tr></thead><tbody>${top.map(([id,count])=>`<tr><td>${reportEscape(EX[id]?.name||id)}</td><td>${count}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Sem dados.</p>'}<h2>Recordes do período</h2>${records.length?`<table><thead><tr><th>Exercício</th><th>Maior carga registrada</th></tr></thead><tbody>${records.map(([id,kg])=>`<tr><td>${reportEscape(EX[id]?.name||id)}</td><td>${kg} kg</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Sem recordes registrados.</p>'}<h2>Cardio</h2>${cardioRows.length?`<table><thead><tr><th>Modalidade</th><th>Minutos</th></tr></thead><tbody>${cardioRows.map(([id,min])=>`<tr><td>${reportEscape(id==='other'?'Outro cardio':cardioName(id))}</td><td>${Math.round(min)}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Nenhum cardio registrado.</p>'}<h2>Histórico do período</h2>${sessions.length?`<table><thead><tr><th>Data</th><th>Treino</th><th>Duração</th><th>Cardio</th><th>RPE</th></tr></thead><tbody>${sessions.slice().reverse().map(s=>`<tr><td>${reportDate(s.date)}</td><td>${reportEscape(s.name||'Treino')}</td><td>${+s.duration||0} min</td><td>${+s.cardio||0} min${s.cardioType?` · ${reportEscape(cardioName(s.cardioType))}`:''}</td><td>${s.rpe||'—'}</td></tr>`).join('')}</tbody></table>`:'<p class="muted">Nenhum treino concluído neste período.</p>'}<div class="note">A prontidão/fadiga mostrada é o estado atual no momento da geração do relatório. O restante dos indicadores respeita o período selecionado.</div></body></html>`;
  win.document.open();win.document.write(html);win.document.close();setTimeout(()=>{try{win.focus();win.print()}catch{}},350);
 };
+
+/* Substituição de exercício: temporária ou fixa no plano do dia */
+function confirmExerciseReplacement(index,id,mode){
+  const exercise=EX[id],active=state.active;
+  if(!active||!exercise||!active.exercises?.[index])return;
+  const oldId=active.exercises[index].id;
+  const day=state.plan?.days?.find(item=>item.id===active.dayId);
+  let planIndex=-1;
+  if(day?.exercises?.[index]?.id===oldId)planIndex=index;
+  else if(day)planIndex=day.exercises.findIndex(item=>item.id===oldId);
+  if(mode==='fixed'&&day&&planIndex>=0){
+    const oldPlan=day.exercises[planIndex];
+    day.exercises[planIndex]={...oldPlan,id,sets:exercise.sets||oldPlan.sets};
+  }
+  active.exercises[index]=activeExerciseFromHistory(id,exercise.sets);
+  saveLocal();closeModal();renderApp();
+  toast(mode==='fixed'&&day&&planIndex>=0?'Exercício atualizado no plano deste dia.':'Exercício trocado só neste treino.');
+}
+function openExerciseReplacementChoice(index,id){
+  const exercise=EX[id],active=state.active;
+  if(!active||!exercise||!active.exercises?.[index])return;
+  const oldId=active.exercises[index].id;
+  const day=state.plan?.days?.find(item=>item.id===active.dayId);
+  const canFix=!!day&&day.exercises.some(item=>item.id===oldId);
+  closeModal();
+  modal(`<span class="eyebrow">TROCAR EXERCÍCIO</span><h2>Como quer usar essa troca?</h2><p class="muted">A substituição escolhida: <b>${exercise.name||'novo exercício'}</b>.</p>
+  <button class="btn primary block" onclick="confirmExerciseReplacement(${index},${JSON.stringify(id)},'once')">Somente desta vez</button>
+  ${canFix?'<button class="btn secondary block" onclick="confirmExerciseReplacement('+index+','+JSON.stringify(id)+',\'fixed\')">Deixar fixo no plano</button><p class="muted">Fixo: este exercício substituirá o anterior neste dia do plano daqui em diante.</p>':'<p class="muted">Este exercício não está vinculado a um dia do plano; a troca valerá apenas para este treino.</p>'}`);
+}
+replaceExerciseManual=function(index,id){openExerciseReplacementChoice(index,id)};
+applyReplacement=function(index,id){openExerciseReplacementChoice(index,id)};
+
 /* ===== fim Progressa v6.3 ===== */
 
 boot().catch(error=>{console.error('Falha ao iniciar Progressa',error);try{renderRoot()}catch{const app=document.getElementById('app');if(app)app.innerHTML='<div class="auth-page"><div class="auth-card"><h2>Não foi possível iniciar o Progressa</h2><p class="muted">Recarregue a página. Seus dados locais não foram apagados.</p></div></div>'}});
