@@ -1580,6 +1580,25 @@ persistActiveFromDOM=function(scheduleCloud=true){
   saveLocal(scheduleCloud);
 };
 
+
+/* Uma sessão concluída nunca pode ser restaurada como treino em andamento. */
+const mergeCloudStatesBeforeCompletedActiveFix=mergeCloudStates;
+mergeCloudStates=function(local,remote){
+  const merged=mergeCloudStatesBeforeCompletedActiveFix(local,remote);
+  const activeId=merged.active?.id;
+  if(activeId&&(merged.sessions||[]).some(session=>session?.id&&String(session.id)===String(activeId)))merged.active=null;
+  return merged;
+};
+const normalizeStateBeforeCompletedActiveFix=normalizeState;
+normalizeState=function(){
+  normalizeStateBeforeCompletedActiveFix();
+  const activeId=state.active?.id;
+  if(activeId&&(state.sessions||[]).some(session=>session?.id&&String(session.id)===String(activeId))){
+    state.active=null;
+    saveLocal(false);
+  }
+};
+
 /* ===== fim Progressa v6.3 ===== */
 
 boot().catch(error=>{console.error('Falha ao iniciar Progressa',error);try{renderRoot()}catch{const app=document.getElementById('app');if(app)app.innerHTML='<div class="auth-page"><div class="auth-card"><h2>Não foi possível iniciar o Progressa</h2><p class="muted">Recarregue a página. Seus dados locais não foram apagados.</p></div></div>'}});
