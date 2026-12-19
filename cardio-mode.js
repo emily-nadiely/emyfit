@@ -209,13 +209,20 @@
     persistRunningCardio();
   };
 
-  window.finishCardioSession=function(){
-    if(!cardioActive())return;
+  window.finishCardioSession=async function(){
+    if(!cardioActive())return toast('Não encontrei um cardio ativo para finalizar.');
     const a=state.active,seconds=cardioElapsedSeconds();
     if(seconds<10&&!confirm('O cronômetro registrou menos de 10 segundos. Deseja salvar mesmo assim?'))return;
     const minutes=Math.max(1,Math.round(seconds/60)),type=CARDIO[a.cardioType]?a.cardioType:'bike_h';
-    state.sessions.push({id:a.id,date:a.date,name:'Cardio',dayId:null,sessionType:'cardio',entryMode:'timer',duration:minutes,cardio:minutes,cardioSeconds:seconds,cardioType:type,cardioDetails:cleanCardioDetails(type,a.cardioDetails||{}),discomfort:{had:false,region:'',intensity:0,note:''},painAfter:0,rpe:+a.rpe||6,notes:a.notes||'',exercises:[],startedAt:a.startedAt,endedAt:Date.now()});
-    clearCardioBackup();state.active=null;cardioPageOpen=false;saveLocal();screen='reports';renderApp();toast('Cardio salvo e sincronizado.');
+    state.sessions=Array.isArray(state.sessions)?state.sessions:[];
+    if(!state.sessions.some(session=>String(session.id)===String(a.id))){
+      state.sessions.push({id:a.id,date:a.date,name:'Cardio',dayId:null,sessionType:'cardio',entryMode:'timer',duration:minutes,cardio:minutes,cardioSeconds:seconds,cardioType:type,cardioDetails:cleanCardioDetails(type,a.cardioDetails||{}),discomfort:{had:false,region:'',intensity:0,note:''},painAfter:0,rpe:+a.rpe||6,notes:a.notes||'',exercises:[],startedAt:a.startedAt,endedAt:Date.now()});
+    }
+    clearCardioBackup();state.active=null;cardioPageOpen=false;saveLocal(false);screen='reports';renderApp();
+    try{
+      const synced=typeof syncUp==='function'?await syncUp():false;
+      toast(synced?'Cardio finalizado e sincronizado.':'Cardio salvo no aparelho. A sincronização ficará pendente.');
+    }catch(error){console.warn('Falha ao sincronizar cardio finalizado',error);toast('Cardio salvo no aparelho. A sincronização ficará pendente.');}
   };
 
   window.cancelCardioSession=function(){
